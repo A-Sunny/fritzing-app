@@ -1,0 +1,96 @@
+name: Build Fritzing (Apple Silicon)
+
+on:
+  workflow_dispatch:
+
+env:
+  QT_VERSION: "6.8.3"
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: fritzing-app
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtserialport qt5compat
+          cache: true
+
+      - name: Boost, svgpp, ngspice
+        run: |
+          curl -fL -o boost.tar.bz2 https://archives.boost.io/release/1.85.0/source/boost_1_85_0.tar.bz2
+          tar xjf boost.tar.bz2 boost_1_85_0/boost
+          git clone --depth 1 --branch v1.3.1 https://github.com/svgpp/svgpp.git svgpp-1.3.1
+          brew install libngspice
+          mkdir ngspice-42
+          ln -s "$(brew --prefix libngspice)/include" ngspice-42/include
+
+      - name: libgit2
+        run: |
+          git clone --depth 1 --branch v1.7.1 https://github.com/libgit2/libgit2.git libgit2-src
+          cmake -S libgit2-src -B build-git2 -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_SSH=OFF \
+            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/libgit2-1.7.1"
+          cmake --build build-git2 --parallel
+          cmake --install build-git2
+
+      - name: Clipper
+        run: |
+          curl -fL -o clipper.zip https://downloads.sourceforge.net/project/polyclipping/clipper_ver6.4.2.zip
+          unzip -q clipper.zip -d clipper-src
+          cmake -S clipper-src/cpp -B build-clipper -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/Clipper1-6.4.2"
+          cmake --build build-clipper --parallel
+          cmake --install build-clipper
+
+      - name: QuaZip
+        run: |
+          git clone --depth 1 --branch v1.4 https://github.com/stachenov/quazip.git quazip-src
+          PREFIX="$GITHUB_WORKSPACE/quazip-$QT_VERSION-1.4"
+          cmake -S quazip-src -B build-quazip -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DQUAZIP_QT_MAJOR_VERSION=6 \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build build-quazip --parallel
+          cmake --install build-quazip
+          # pri/quazipdetect.pri currently appends this suffix to the path
+          ln -s "$PREFIX" "${PREFIX}intuisphere"
+
+      - name: Compile Fritzing
+        working-directory: fritzing-app
+        run: |
+          qmake phoenix.pro boost_root="$GITHUB_WORKSPACE/boost_1_85_0" \
+            -after QMAKE_APPLE_DEVICE_ARCHS=arm64
+          make -j"$(sysctl -n hw.ncpu)" release
+
+      - name: Package app
+        run: |
+          APP="$GITHUB_WORKSPACE/release64/Fritzing.app"
+          BIN="$APP/Contents/MacOS"
+          cp "$(brew --prefix libngspice)/lib/libngspice.0.dylib" "$BIN/"
+          chmod u+w "$BIN/libngspice.0.dylib"
+          macdeployqt "$APP" -executable="$BIN/libngspice.0.dylib" \
+            -libpath="$GITHUB_WORKSPACE/quazip-$QT_VERSION-1.4/lib"
+          codesign --force --deep --sign - "$APP"
+          cd fritzing-app
+          cp -R sketches help translations "$BIN/"
+          rm -f "$BIN"/translations/*.ts
+          cd "$BIN"
+          git clone --single-branch https://github.com/fritzing/fritzing-parts.git
+          ./Fritzing -db "fritzing-parts/parts.db"
+          test -s fritzing-parts/parts.db
+          cd "$GITHUB_WORKSPACE"
+          ditto -c -k --keepParent "$APP" Fritzing-arm64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fritzing-arm64
+          path: Fritzing-arm64.zip
