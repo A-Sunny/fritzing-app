@@ -67,8 +67,13 @@ jobs:
       - name: Compile Fritzing
         working-directory: fritzing-app
         run: |
+          # The macOS 26 SDK has no AGL framework, so stop Qt linking it
+          find "$QT_ROOT_DIR/mkspecs" "$QT_ROOT_DIR/lib" -type f \
+            \( -name mac.conf -o -name '*.prl' -o -name '*.pri' \) \
+            -exec sed -i '' -e 's/-framework AGL//g' {} +
           qmake phoenix.pro boost_root="$GITHUB_WORKSPACE/boost_1_85_0" \
             "QMAKE_CXXFLAGS+=-include arm_acle.h" \
+            "QMAKE_CXXFLAGS+=-w" \
             -after QMAKE_APPLE_DEVICE_ARCHS=arm64
           make -j"$(sysctl -n hw.ncpu)" release
 
