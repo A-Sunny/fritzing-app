@@ -84,7 +84,8 @@ jobs:
           cp "$(brew --prefix libngspice)/lib/libngspice.0.dylib" "$BIN/"
           chmod u+w "$BIN/libngspice.0.dylib"
           macdeployqt "$APP" -executable="$BIN/libngspice.0.dylib" \
-            -libpath="$GITHUB_WORKSPACE/quazip-$QT_VERSION-1.4/lib"
+            -libpath="$GITHUB_WORKSPACE/quazip-$QT_VERSION-1.4/lib" \
+            -libpath="$QT_ROOT_DIR/lib"
           codesign --force --deep --sign - "$APP"
           cd fritzing-app
           cp -R sketches help translations "$BIN/"
