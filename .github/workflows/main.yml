@@ -68,6 +68,7 @@ jobs:
         working-directory: fritzing-app
         run: |
           qmake phoenix.pro boost_root="$GITHUB_WORKSPACE/boost_1_85_0" \
+            "QMAKE_CXXFLAGS+=-include arm_acle.h" \
             -after QMAKE_APPLE_DEVICE_ARCHS=arm64
           make -j"$(sysctl -n hw.ncpu)" release
 
