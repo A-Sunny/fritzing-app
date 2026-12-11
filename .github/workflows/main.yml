@@ -63,6 +63,10 @@ jobs:
           cmake --install build-quazip
           # pri/quazipdetect.pri currently appends this suffix to the path
           ln -s "$PREFIX" "${PREFIX}intuisphere"
+          # Tell QuaZip where Qt is, so macdeployqt can find QtCore5Compat
+          LIB="$PREFIX/lib/libquazip1-qt6.1.4.0.dylib"
+          install_name_tool -add_rpath "$QT_ROOT_DIR/lib" "$LIB"
+          codesign --force --sign - "$LIB"
 
       - name: Compile Fritzing
         working-directory: fritzing-app
@@ -84,8 +88,8 @@ jobs:
           cp "$(brew --prefix libngspice)/lib/libngspice.0.dylib" "$BIN/"
           chmod u+w "$BIN/libngspice.0.dylib"
           macdeployqt "$APP" -executable="$BIN/libngspice.0.dylib" \
-            -libpath="$GITHUB_WORKSPACE/quazip-$QT_VERSION-1.4/lib" \
-            -libpath="$QT_ROOT_DIR/lib"
+            -libpath="$GITHUB_WORKSPACE/quazip-$QT_VERSION-1.4/lib"
+          test -d "$APP/Contents/Frameworks/QtCore5Compat.framework"
           codesign --force --deep --sign - "$APP"
           cd fritzing-app
           cp -R sketches help translations "$BIN/"
